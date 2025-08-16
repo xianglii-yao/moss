@@ -27,18 +27,31 @@ enum class TokenType {
     RIGHT_PAREN,
     LEFT_BRACE,
     RIGHT_BRACE,
+    LEFT_SQUARE,
+    RIGHT_SQUARE,
     SEMICOLON,
     COMMA,
+    COLON,
     IF,
     ELSE,
     WHILE,
     FOR,
     RETURN,
     LET,
+    FUNCTION,
+    TRUE,
+    FALSE,
+    INT_TYPE,
+    STRING_TYPE,
+    BOOL_TYPE,
+    INCREMENT,        // ++
+    DECREMENT,        // --
+    LOGICAL_AND,      // &&
+    LOGICAL_OR,       // ||
+    LOGICAL_NOT,      // !
     WHITESPACE,
     COMMENT,
     ERROR,
-    FUNCTION,
     INVALID,
     END_OF_FILE
 };
@@ -73,34 +86,39 @@ class lexer {
             keywords["return"] = TokenType::RETURN;
             keywords["let"] = TokenType::LET;
             keywords["fn"] = TokenType::FUNCTION;
+            keywords["true"] = TokenType::TRUE;
+            keywords["false"] = TokenType::FALSE;
+            keywords["int"] = TokenType::INT_TYPE;
+            keywords["string"] = TokenType::STRING_TYPE;
+            keywords["bool"] = TokenType::BOOL_TYPE;
         }
 
         char advance() {
-                if (current < size) {
-                    char c = source_code[current];
-                    current++;
-                    if (c == '\n') {
-                        position.line++;
-                        position.column = 1;
-                    } else {
-                        position.column++;
-                    }
-                    return c;
-                }else {
-                    return '\0';
+            if (current < size) {
+                char c = source_code[current];
+                current++;
+                if (c == '\n') {
+                    position.line++;
+                    position.column = 1;
+                } else {
+                    position.column++;
                 }
+                return c;
+            } else {
+                return '\0';
+            }
         }
 
         char peek(int offset = 0) {
             if (current + offset < size) {
                 return source_code[current + offset];
-            }else {
+            } else {
                 return '\0';
             }
         }
 
-        token makeToken(TokenType type, const std::string& value) const {
-                return token(type, value, position);
+        token makeToken(TokenType type, const std::string& value, Position startPos) const {
+            return token(type, value, startPos);
         }
 
         void skipWhitespace() {
@@ -150,7 +168,7 @@ class lexer {
             }
 
             if (peek() == '.' && std::isdigit(peek(1))) {
-                value += advance();
+                value += advance(); // consume '.'
                 while (std::isdigit(peek())) {
                     value += advance();
                 }
@@ -171,13 +189,14 @@ class lexer {
             TokenType type = (it != keywords.end()) ? it->second : TokenType::IDENTIFIER;
             return token(type, value, startPos);
         }
+
         token scanComment() {
             Position startPos = position;
             std::string value;
 
             if (peek() == '/' && peek(1) == '/') {
-                advance();
-                advance();
+                advance(); // consume first '/'
+                advance(); // consume second '/'
 
                 while (peek() != '\n' && peek() != '\0') {
                     value += advance();
@@ -187,16 +206,16 @@ class lexer {
             }
 
             if (peek() == '/' && peek(1) == '*') {
-                advance();
-                advance();
+                advance(); // consume first '/'
+                advance(); // consume '*'
 
                 while (!(peek() == '*' && peek(1) == '/') && peek() != '\0') {
                     value += advance();
                 }
 
                 if (peek() == '*' && peek(1) == '/') {
-                    advance();
-                    advance();
+                    advance(); // consume '*'
+                    advance(); // consume '/'
                 }
 
                 return token(TokenType::COMMENT, value, startPos);
@@ -214,7 +233,7 @@ class lexer {
             skipWhitespace();
 
             if (current >= size) {
-                return makeToken(TokenType::END_OF_FILE, "");
+                return makeToken(TokenType::END_OF_FILE, "", position);
             }
 
             Position startPos = position;
@@ -236,50 +255,79 @@ class lexer {
                 return scanComment();
             }
 
+            // Handle multi-character operators first
+            if (c == '+' && peek(1) == '+') {
+                advance();
+                advance();
+                return makeToken(TokenType::INCREMENT, "++", startPos);
+            }
+
+            if (c == '-' && peek(1) == '-') {
+                advance();
+                advance();
+                return makeToken(TokenType::DECREMENT, "--", startPos);
+            }
+
+            if (c == '&' && peek(1) == '&') {
+                advance();
+                advance();
+                return makeToken(TokenType::LOGICAL_AND, "&&", startPos);
+            }
+
+            if (c == '|' && peek(1) == '|') {
+                advance();
+                advance();
+                return makeToken(TokenType::LOGICAL_OR, "||", startPos);
+            }
+
+            if (c == '=' && peek(1) == '=') {
+                advance();
+                advance();
+                return makeToken(TokenType::EQUAL, "==", startPos);
+            }
+
+            if (c == '!' && peek(1) == '=') {
+                advance();
+                advance();
+                return makeToken(TokenType::NOT_EQUAL, "!=", startPos);
+            }
+
+            if (c == '<' && peek(1) == '=') {
+                advance();
+                advance();
+                return makeToken(TokenType::LESS_EQUAL, "<=", startPos);
+            }
+
+            if (c == '>' && peek(1) == '=') {
+                advance();
+                advance();
+                return makeToken(TokenType::GREATER_EQUAL, ">=", startPos);
+            }
+
+            // Single character tokens
             advance();
 
             switch (c) {
-                case '+': return makeToken(TokenType::PLUS, "+");
-                case '-': return makeToken(TokenType::MINUS, "-");
-                case '*': return makeToken(TokenType::MULTIPLY, "*");
-                case '/': return makeToken(TokenType::DIVIDE, "/");
-                case '(': return makeToken(TokenType::LEFT_PAREN, "(");
-                case ')': return makeToken(TokenType::RIGHT_PAREN, ")");
-                case '{': return makeToken(TokenType::LEFT_BRACE, "{");
-                case '}': return makeToken(TokenType::RIGHT_BRACE, "}");
-                case ';': return makeToken(TokenType::SEMICOLON, ";");
-                case ',': return makeToken(TokenType::COMMA, ",");
-
-                case '=':
-                    if (peek() == '=') {
-                        advance();
-                        return makeToken(TokenType::EQUAL, "==");
-                    }
-                    return makeToken(TokenType::ASSIGN, "=");
-
-                case '!':
-                    if (peek() == '=') {
-                        advance();
-                        return makeToken(TokenType::NOT_EQUAL, "!=");
-                    }
-                    return makeToken(TokenType::INVALID, "!");
-
-                case '<':
-                    if (peek() == '=') {
-                        advance();
-                        return makeToken(TokenType::LESS_EQUAL, "<=");
-                    }
-                    return makeToken(TokenType::LESS_THAN, "<");
-
-                case '>':
-                    if (peek() == '=') {
-                        advance();
-                        return makeToken(TokenType::GREATER_EQUAL, ">=");
-                    }
-                    return makeToken(TokenType::GREATER_THAN, ">");
+                case '+': return makeToken(TokenType::PLUS, "+", startPos);
+                case '-': return makeToken(TokenType::MINUS, "-", startPos);
+                case '*': return makeToken(TokenType::MULTIPLY, "*", startPos);
+                case '/': return makeToken(TokenType::DIVIDE, "/", startPos);
+                case '(': return makeToken(TokenType::LEFT_PAREN, "(", startPos);
+                case ')': return makeToken(TokenType::RIGHT_PAREN, ")", startPos);
+                case '{': return makeToken(TokenType::LEFT_BRACE, "{", startPos);
+                case '}': return makeToken(TokenType::RIGHT_BRACE, "}", startPos);
+                case '[': return makeToken(TokenType::LEFT_SQUARE, "[", startPos);
+                case ']': return makeToken(TokenType::RIGHT_SQUARE, "]", startPos);
+                case ';': return makeToken(TokenType::SEMICOLON, ";", startPos);
+                case ',': return makeToken(TokenType::COMMA, ",", startPos);
+                case ':': return makeToken(TokenType::COLON, ":", startPos);
+                case '=': return makeToken(TokenType::ASSIGN, "=", startPos);
+                case '<': return makeToken(TokenType::LESS_THAN, "<", startPos);
+                case '>': return makeToken(TokenType::GREATER_THAN, ">", startPos);
+                case '!': return makeToken(TokenType::LOGICAL_NOT, "!", startPos);
 
                 default:
-                    return makeToken(TokenType::INVALID, std::string(1, c));
+                    return makeToken(TokenType::INVALID, std::string(1, c), startPos);
             }
         }
 
@@ -311,6 +359,11 @@ class lexer {
                 case TokenType::RETURN: return "RETURN";
                 case TokenType::LET: return "LET";
                 case TokenType::FUNCTION: return "FUNCTION";
+                case TokenType::TRUE: return "TRUE";
+                case TokenType::FALSE: return "FALSE";
+                case TokenType::INT_TYPE: return "INT_TYPE";
+                case TokenType::STRING_TYPE: return "STRING_TYPE";
+                case TokenType::BOOL_TYPE: return "BOOL_TYPE";
                 case TokenType::PLUS: return "PLUS";
                 case TokenType::MINUS: return "MINUS";
                 case TokenType::MULTIPLY: return "MULTIPLY";
@@ -326,8 +379,16 @@ class lexer {
                 case TokenType::RIGHT_PAREN: return "RIGHT_PAREN";
                 case TokenType::LEFT_BRACE: return "LEFT_BRACE";
                 case TokenType::RIGHT_BRACE: return "RIGHT_BRACE";
+                case TokenType::LEFT_SQUARE: return "LEFT_SQUARE";
+                case TokenType::RIGHT_SQUARE: return "RIGHT_SQUARE";
                 case TokenType::SEMICOLON: return "SEMICOLON";
                 case TokenType::COMMA: return "COMMA";
+                case TokenType::COLON: return "COLON";
+                case TokenType::INCREMENT: return "INCREMENT";
+                case TokenType::DECREMENT: return "DECREMENT";
+                case TokenType::LOGICAL_AND: return "LOGICAL_AND";
+                case TokenType::LOGICAL_OR: return "LOGICAL_OR";
+                case TokenType::LOGICAL_NOT: return "LOGICAL_NOT";
                 case TokenType::WHITESPACE: return "WHITESPACE";
                 case TokenType::COMMENT: return "COMMENT";
                 case TokenType::END_OF_FILE: return "END_OF_FILE";
