@@ -1,7 +1,6 @@
 #include <iostream>
 #include <fstream>
-#include <sched.h>
-#include "lexer.h"
+#include "parser.h"
 
 using namespace std;
 
@@ -11,7 +10,7 @@ int main (int argc, char ** argv) {
         cout << "Error: no files supplied" << endl;
         return 1;
     }
-    cout << "found" << argv[1] << ":\n";
+    cout << "found " << argv[1] << ":\n";
 
     ifstream file(argv[1]);
     if (!file.is_open()) {
@@ -25,17 +24,30 @@ int main (int argc, char ** argv) {
         source_code += line + "\n";
     }
 
-    lexer lexer(source_code);
+    try {
+            // Tokenize
+            lexer lex(source_code);
+            std::vector<token> tokens = lex.tokenize();
 
-    std::vector<token> tokens = lexer.tokenize();
+            std::cout << "=== TOKENS ===" << std::endl;
+            for (const auto& tok : tokens) {
+                std::cout << lexer::tokenTypeToString(tok.type)
+                          << " (" << tok.position.line << ":" << tok.position.column << ") "
+                          << " \"" << tok.value << "\"" << std::endl;
+            }
 
-        std::cout << "Tokens:\n";
-        std::cout << "-------\n";
+            // Parse
+            Parser parser(tokens);
+            auto program = parser.parse();
 
-        for (const auto& token : tokens) {
-            std::cout << lexer::tokenTypeToString(token.type)
-                      << " (" << token.position.line << ":" << token.position.column << ") "
-                      << " \"" << token.value << "\"\n";
+            std::cout << "\n=== AST ===" << std::endl;
+            std::cout << program->toString() << std::endl;
+
+            std::cout << "\n=== PARSING SUCCESSFUL ===" << std::endl;
+
+        } catch (const std::exception& e) {
+            std::cerr << "Error: " << e.what() << std::endl;
+            return 1;
         }
 
     return 0;
