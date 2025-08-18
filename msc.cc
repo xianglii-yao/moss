@@ -161,7 +161,6 @@ int main(int argc, char* argv[]) {
 
     string source_code = readFile(options.inputFile);
 
-    // Tokenize
     if (options.verbose) cout << "=== TOKENIZING ===" << endl;
     lexer lex(source_code);
     std::vector<token> tokens = lex.tokenize();
