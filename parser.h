@@ -1,12 +1,11 @@
-#ifndef __PARSER_H__
-#define __PARSER_H__
+#ifndef __PARSER_FIXED_H__
+#define __PARSER_FIXED_H__
 
-#include "lexer.h" // Include your lexer header
+#include "lexer.h"
 #include <memory>
 #include <vector>
 #include <string>
 
-// Forward declarations
 class ASTNode;
 class Expression;
 class Statement;
@@ -17,20 +16,18 @@ using ExpressionPtr = std::unique_ptr<Expression>;
 using StatementPtr = std::unique_ptr<Statement>;
 using TypePtr = std::unique_ptr<Type>;
 
-// Base AST Node
 class ASTNode {
 public:
     virtual ~ASTNode() = default;
     virtual std::string toString() const = 0;
 };
 
-// Type System
 class Type : public ASTNode {
 public:
     enum TypeKind { INT, STRING, BOOL, ARRAY, MIXED_ARRAY, VOID };
     TypeKind kind;
-    std::vector<TypePtr> elementTypes; // For mixed arrays
-    TypePtr elementType; // For homogeneous arrays
+    std::vector<TypePtr> elementTypes;
+    TypePtr elementType;
 
     Type(TypeKind k) : kind(k) {}
     Type(TypeKind k, TypePtr elemType) : kind(k), elementType(std::move(elemType)) {}
@@ -57,13 +54,11 @@ public:
     }
 };
 
-// Expression base class
 class Expression : public ASTNode {
 public:
     virtual ~Expression() = default;
 };
 
-// Literal expressions
 class IntegerLiteral : public Expression {
 public:
     int value;
@@ -128,7 +123,6 @@ public:
     }
 };
 
-// Unary expression
 class UnaryExpression : public Expression {
 public:
     enum Operator { NOT, MINUS, PLUS, POST_INCREMENT, POST_DECREMENT };
@@ -150,7 +144,6 @@ public:
     }
 };
 
-// Array literal
 class ArrayLiteral : public Expression {
 public:
     std::vector<ExpressionPtr> elements;
@@ -168,7 +161,6 @@ public:
     }
 };
 
-// Array access
 class ArrayAccess : public Expression {
 public:
     ExpressionPtr array;
@@ -181,7 +173,6 @@ public:
     }
 };
 
-// Function call
 class FunctionCall : public Expression {
 public:
     std::string functionName;
@@ -201,13 +192,11 @@ public:
     }
 };
 
-// Statement base class
 class Statement : public ASTNode {
 public:
     virtual ~Statement() = default;
 };
 
-// Variable declaration
 class VariableDeclaration : public Statement {
 public:
     TypePtr type;
@@ -227,12 +216,11 @@ public:
     }
 };
 
-// Assignment statement
 class AssignmentStatement : public Statement {
 public:
     std::string variable;
-    ExpressionPtr index; // null if not array assignment
     ExpressionPtr value;
+    ExpressionPtr index; // null if not array assignment
 
     AssignmentStatement(const std::string& var, ExpressionPtr val, ExpressionPtr idx = nullptr)
         : variable(var), value(std::move(val)), index(std::move(idx)) {}
@@ -247,7 +235,6 @@ public:
     }
 };
 
-// Expression statement
 class ExpressionStatement : public Statement {
 public:
     ExpressionPtr expression;
@@ -259,7 +246,6 @@ public:
     }
 };
 
-// Block statement
 class Block : public Statement {
 public:
     std::vector<StatementPtr> statements;
@@ -276,7 +262,6 @@ public:
     }
 };
 
-// If statement
 class IfStatement : public Statement {
 public:
     ExpressionPtr condition;
@@ -292,7 +277,6 @@ public:
     }
 };
 
-// While statement
 class WhileStatement : public Statement {
 public:
     ExpressionPtr condition;
@@ -305,7 +289,6 @@ public:
     }
 };
 
-// For statement
 class ForStatement : public Statement {
 public:
     StatementPtr init;
@@ -323,7 +306,6 @@ public:
     }
 };
 
-// Return statement
 class ReturnStatement : public Statement {
 public:
     ExpressionPtr value;
@@ -338,7 +320,6 @@ public:
     }
 };
 
-// Function parameter
 class Parameter : public ASTNode {
 public:
     TypePtr type;
@@ -351,7 +332,6 @@ public:
     }
 };
 
-// Function declaration
 class FunctionDeclaration : public ASTNode {
 public:
     std::string name;
@@ -378,7 +358,6 @@ public:
     }
 };
 
-// Program (collection of functions)
 class Program : public ASTNode {
 public:
     std::vector<std::unique_ptr<FunctionDeclaration>> functions;
@@ -394,7 +373,6 @@ public:
     }
 };
 
-// Parser class
 class Parser {
 private:
     std::vector<token> tokens;
@@ -430,7 +408,8 @@ private:
         if (check(type)) {
             return advance();
         }
-        throw std::runtime_error(message + " at line " + std::to_string(peek().position.line));
+        std::cerr << message << " at line " << peek().position.line << std::endl;
+        std::exit(1);
     }
 
 public:
@@ -508,7 +487,8 @@ private:
             return std::make_unique<Type>(Type::MIXED_ARRAY, std::move(types));
         }
 
-        throw std::runtime_error("Expected type at line " + std::to_string(peek().position.line));
+        std::cerr << "Expected type at line " << peek().position.line << std::endl;
+        std::exit(1);
     }
 
     std::unique_ptr<Block> parseBlock() {
@@ -523,10 +503,61 @@ private:
         return std::make_unique<Block>(std::move(statements));
     }
 
+    StatementPtr parseArrayDeclaration() {
+        token name = consume(TokenType::IDENTIFIER, "Expected variable name");
+
+        TypePtr type = nullptr;
+
+        if (match(TokenType::LEFT_BRACE)) {
+            std::vector<TypePtr> elementTypes;
+
+            do {
+                elementTypes.push_back(parseType());
+            } while (match(TokenType::COMMA));
+
+            consume(TokenType::RIGHT_BRACE, "Expected '}'");
+            type = std::make_unique<Type>(Type::MIXED_ARRAY, std::move(elementTypes));
+        } else {
+            type = nullptr; // Will be inferred
+        }
+
+        consume(TokenType::ASSIGN, "Expected '='");
+        ExpressionPtr initializer = parseExpression();
+
+        if (!type) {
+            if (auto arrayLit = dynamic_cast<ArrayLiteral*>(initializer.get())) {
+                if (!arrayLit->elements.empty()) {
+                    if (dynamic_cast<StringLiteral*>(arrayLit->elements[0].get())) {
+                        type = std::make_unique<Type>(Type::ARRAY, std::make_unique<Type>(Type::STRING));
+                    } else if (dynamic_cast<IntegerLiteral*>(arrayLit->elements[0].get())) {
+                        type = std::make_unique<Type>(Type::ARRAY, std::make_unique<Type>(Type::INT));
+                    } else if (dynamic_cast<BooleanLiteral*>(arrayLit->elements[0].get())) {
+                        type = std::make_unique<Type>(Type::ARRAY, std::make_unique<Type>(Type::BOOL));
+                    } else {
+                        std::vector<TypePtr> elementTypes;
+                        elementTypes.push_back(std::make_unique<Type>(Type::STRING)); // Default mixed
+                        elementTypes.push_back(std::make_unique<Type>(Type::INT));
+                        type = std::make_unique<Type>(Type::MIXED_ARRAY, std::move(elementTypes));
+                    }
+                } else {
+                    type = std::make_unique<Type>(Type::ARRAY, std::make_unique<Type>(Type::INT));
+                }
+            } else {
+                // Not an array literal, treat as mixed
+                std::vector<TypePtr> elementTypes;
+                elementTypes.push_back(std::make_unique<Type>(Type::STRING));
+                elementTypes.push_back(std::make_unique<Type>(Type::INT));
+                type = std::make_unique<Type>(Type::MIXED_ARRAY, std::move(elementTypes));
+            }
+        }
+
+        consume(TokenType::SEMICOLON, "Expected ';'");
+        return std::make_unique<VariableDeclaration>(std::move(type), name.value, std::move(initializer));
+    }
+
     StatementPtr parseStatement() {
-        // Check for explicit type declarations first
         if (check(TokenType::INT_TYPE) || check(TokenType::STRING_TYPE) ||
-            check(TokenType::BOOL_TYPE) || check(TokenType::LEFT_BRACE)) {
+            check(TokenType::BOOL_TYPE)) {
             return parseVariableDeclaration();
         }
 
@@ -549,24 +580,39 @@ private:
         if (check(TokenType::LEFT_BRACE)) {
             return parseBlock();
         }
-
         // Check for assignment vs expression statement
         if (check(TokenType::IDENTIFIER)) {
-            // Look ahead to see if this is an assignment
             size_t saved = current;
-            advance(); // consume identifier
+            advance();
 
-            bool isAssignment = check(TokenType::ASSIGN) || check(TokenType::LEFT_SQUARE);
-            current = saved; // backtrack
+            bool isArrayDeclaration = check(TokenType::LEFT_BRACE);
+            bool isSimpleAssignment = check(TokenType::ASSIGN);
+            bool isIndexAssignment = check(TokenType::LEFT_SQUARE);
 
-            if (isAssignment) {
+            current = saved;
+
+            if (isArrayDeclaration) {
+                return parseArrayDeclaration();
+            } else if (isSimpleAssignment) {
+                size_t saved2 = current;
+                advance();
+                advance();
+
+                bool isArrayLiteralAssignment = check(TokenType::LEFT_SQUARE);
+                current = saved2;
+
+                if (isArrayLiteralAssignment) {
+                    return parseArrayDeclaration();
+                } else {
+                    return parseAssignmentStatement();
+                }
+            } else if (isIndexAssignment) {
                 return parseAssignmentStatement();
             }
         }
-
-        // Default to expression statement
         return parseExpressionStatement();
     }
+
 
     StatementPtr parseVariableDeclaration() {
         TypePtr type = parseType();
@@ -622,12 +668,10 @@ private:
     StatementPtr parseForStatement() {
         consume(TokenType::FOR, "Expected 'for'");
 
-        // Parse initialization - can be variable declaration or assignment
         StatementPtr init = nullptr;
         if (check(TokenType::INT_TYPE) || check(TokenType::STRING_TYPE) || check(TokenType::BOOL_TYPE)) {
             init = parseVariableDeclaration();
         } else {
-            // Parse as assignment without semicolon
             token name = consume(TokenType::IDENTIFIER, "Expected variable name");
             consume(TokenType::ASSIGN, "Expected '='");
             ExpressionPtr value = parseExpression();
@@ -635,14 +679,11 @@ private:
             init = std::make_unique<AssignmentStatement>(name.value, std::move(value));
         }
 
-        // Parse condition
         ExpressionPtr condition = parseExpression();
         consume(TokenType::SEMICOLON, "Expected ';'");
 
-        // Parse update expression
         ExpressionPtr update = parseExpression();
 
-        // Parse body
         StatementPtr body = parseStatement();
 
         return std::make_unique<ForStatement>(std::move(init), std::move(condition), std::move(update), std::move(body));
@@ -795,15 +836,13 @@ private:
 
         while (true) {
             if (match(TokenType::LEFT_SQUARE)) {
-                // Array access
                 ExpressionPtr index = parseExpression();
                 consume(TokenType::RIGHT_SQUARE, "Expected ']'");
                 expr = std::make_unique<ArrayAccess>(std::move(expr), std::move(index));
             } else if (match(TokenType::LEFT_PAREN)) {
-                // Function call - only if expr is an identifier
                 if (auto identifier = dynamic_cast<Identifier*>(expr.get())) {
                     std::string funcName = identifier->name;
-                    delete expr.release(); // Release ownership and delete the old pointer
+                    delete expr.release(); // Release ownership
 
                     std::vector<ExpressionPtr> arguments;
                     if (!check(TokenType::RIGHT_PAREN)) {
@@ -814,13 +853,12 @@ private:
                     consume(TokenType::RIGHT_PAREN, "Expected ')'");
                     expr = std::make_unique<FunctionCall>(funcName, std::move(arguments));
                 } else {
-                    throw std::runtime_error("Invalid function call");
+                    std::cerr << "Invalid function call" << std::endl;
+                    std::exit(1);
                 }
             } else if (match(TokenType::INCREMENT)) {
-                // Postfix increment
                 expr = std::make_unique<UnaryExpression>(UnaryExpression::POST_INCREMENT, std::move(expr));
             } else if (match(TokenType::DECREMENT)) {
-                // Postfix decrement
                 expr = std::make_unique<UnaryExpression>(UnaryExpression::POST_DECREMENT, std::move(expr));
             } else {
                 break;
@@ -870,7 +908,8 @@ private:
             return expr;
         }
 
-        throw std::runtime_error("Expected expression at line " + std::to_string(peek().position.line));
+        std::cerr << "Expected expression at line " << peek().position.line << std::endl;
+        std::exit(1);
     }
 };
 
